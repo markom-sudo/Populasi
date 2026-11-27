@@ -321,6 +321,7 @@
     if (v != null) sel.value = v;
   }
   const labelPeriode = (b1, t1, b2, t2) => { const a = BLN[b1 - 1] + ' ' + t1, b = BLN[b2 - 1] + ' ' + t2; return a === b ? a : a + ' - ' + b; };
+  const panjangBulan = p => (+p.tahunAkhir * 12 + +p.bulanAkhir) - (+p.tahunAwal * 12 + +p.bulanAwal) + 1;
   const periodeLabel = () => { const p = DATA.periode; return labelPeriode(p.bulanAwal, p.tahunAwal, p.bulanAkhir, p.tahunAkhir); };
   const periodeDipilih = () => labelPeriode(+$('bulanAwal').value, $('tahunAwal').value, +$('bulanAkhir').value, $('tahunAkhir').value);
   const filterLabel = () => {
@@ -374,19 +375,21 @@
     if (!tanpaMuat) jadwal();
   }
   let PRESETS = [];
+  
   function buatPreset() {
-    const a = ACUAN();
+    const a = ACUAN(), ada = t => META.tahun.includes(t);
     PRESETS = [
       ['Tahun ' + a, [1, a, 12, a]], ['Tahun ' + (a - 1), [1, a - 1, 12, a - 1]], [(a - 1) + '-' + a, [1, a - 1, 12, a]],
       ['Q1', [1, a, 3, a]], ['Q2', [4, a, 6, a]], ['Q3', [7, a, 9, a]], ['Q4', [10, a, 12, a]],
       ['Semua tahun', [1, META.tahun[0], 12, MAKS()]]
-    ];
+    ].filter(p => ada(p[1][1]) && ada(p[1][3]));
     $('presets').innerHTML = '<span class="lb">Pilihan cepat</span>';
     PRESETS.forEach((p, i) => {
       const b = document.createElement('button'); b.type = 'button'; b.className = 'chip'; b.textContent = p[0]; b.dataset.i = i;
       b.addEventListener('click', () => setPeriode(...p[1])); $('presets').appendChild(b);
     });
   }
+  
   function tandaiPreset() {
     const cur = [+$('bulanAwal').value, +$('tahunAwal').value, +$('bulanAkhir').value, +$('tahunAkhir').value].join();
     [...$('presets').querySelectorAll('.chip')].forEach(b => b.classList.toggle('on', PRESETS[b.dataset.i][1].join() === cur));
@@ -406,7 +409,13 @@
     opts($('selProvinsi'), [['', 'Semua provinsi']], ''); $('selProvinsi').disabled = true;
     setPeriode(1, ACUAN(), 12, ACUAN());
   });
-  function jadwal() { clearTimeout(timer); timer = setTimeout(muatAktif, 350); }
+  function jadwal() {
+    clearTimeout(timer);
+    const TOMBOL = { lap: ['btnXls', 'btnPdf'], ana: ['btnXlsAna', 'btnPdfAna'], prd: ['btnXlsPrd', 'btnPdfPrd'], aks: ['btnXlsAks', 'btnPdfAks'] };
+    (TOMBOL[tabAktif] || []).forEach(id => { const b = $(id); if (b) b.disabled = true; });
+    timer = setTimeout(muatAktif, 350);
+  }
+  
   function muatAktif() { if (!META) return; if (tabAktif === 'lap') muatLaporan(); else muatAnalisis(); }
 
   $('segMetrik').addEventListener('click', e => {
@@ -434,7 +443,12 @@
   async function muatLaporan() {
     const p = params(); const k = JSON.stringify(p);
     if (!periodeValid(p)) { setStatus('Periode awal tidak boleh setelah periode akhir.', true); return; }
-    if (k === kunciLap && DATA) { setStatus(''); if (DATA.jumlahBaris) gambarGrafik(); return; }
+    if (k === kunciLap && DATA) {
+      idLap++;                                   // batalkan request lain yang masih berjalan
+      $('hasil').classList.remove('busy');
+      $('btnXls').disabled = $('btnPdf').disabled = !DATA.jumlahBaris;
+      setStatus(''); if (DATA.jumlahBaris) gambarGrafik(); return;
+    }
     const my = ++idLap; setStatus('Menghitung...');
     $('btnXls').disabled = $('btnPdf').disabled = true;
     const box = $('hasil');
@@ -543,12 +557,13 @@
     id: 'valLabel',
     afterDatasetsDraw(chart, args, opt) {
       if (!opt || !opt.on) return;
+      const fmt = opt.fmt || fmtMetrik;
       const ctx = chart.ctx, horiz = chart.options.indexAxis === 'y';
       chart.data.datasets.forEach((ds, i) => chart.getDatasetMeta(i).data.forEach((el, j) => {
         const v = ds.data[j]; if (!v) return;
         ctx.save(); ctx.fillStyle = cssv('--text'); ctx.font = "600 11px 'Inter',sans-serif";
-        if (horiz) { ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(fmtMetrik(v), el.x + 5, el.y); }
-        else { ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; ctx.fillText(fmtMetrik(v), el.x, el.y - 4); }
+        if (horiz) { ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(fmt(v), el.x + 5, el.y); }
+        else { ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; ctx.fillText(fmt(v), el.x, el.y - 4); }
         ctx.restore();
       }));
     }
@@ -659,7 +674,7 @@
   const itemDari = (x, label, on) => ({ l: label, unit: x.unit, nilai: x.nilai, paket: x.transaksi, on: on });
   const jumlahO = list => list.reduce((a, x) => ({ unit: a.unit + x.unit, transaksi: a.transaksi + x.transaksi, nilai: a.nilai + (x.nilai || 0) }), { unit: 0, transaksi: 0, nilai: 0 });
 
-  const grupAuto = () => DATA.perTahun.length > 1 ? 'tahun' : 'bulan';
+  const grupAuto = () => $('tahunAwal').value !== $('tahunAkhir').value ? 'tahun' : 'bulan';
 
   function detailTahun(i) {
     const d = DATA, r = d.perTahun[i], sebelum = d.perTahun[i - 1];
@@ -681,7 +696,7 @@
     if (tahun && !pilih) return;
     bukaDetail({ judul: BULAN[m] + (pilih ? ' ' + tahun : ''),
       sub: pilih ? 'Produk dan paket yang terjual pada bulan ini' : 'Bulan yang sama dibandingkan antar tahun',
-      kpi: kpiRingkas(pilih || jumlahO(rs)),
+      kpi: kpiRingkas(pilih || jumlahO(rs)), koreksiKpi: !pilih,
       judulItems: 'Bulan ' + BULAN[m] + ' dibandingkan antar tahun', kolom: 'Tahun', horiz: false,
       items: rs.length > 1 ? rs.map(b => { const y = b.periode.slice(0, 4); return { l: y, unit: b.unit, nilai: b.nilai, paket: b.transaksi, c: WT[y], on: !pilih || y === String(tahun) }; }) : [],
       q: { dBulan: m + 1, dTahun: tahun || '' }, kelompok: tahun ? '' : 'tahun', judulRincian: 'Produk terlaris per tahun pada bulan ' + BULAN[m] });
@@ -721,7 +736,7 @@
 
   function detailKategoriLain(list) {
     const top = urut(DATA.perKategori).slice(0, 8).map(r => r.kategori).join('|');
-    bukaDetail({ judul: 'Kategori lainnya', sub: fmtN(list.length) + ' kategori di luar 8 teratas', kpi: kpiRingkas(jumlahO(list)),
+    bukaDetail({ judul: 'Kategori lainnya', sub: fmtN(list.length) + ' kategori di luar 8 teratas', kpi: kpiRingkas(jumlahO(list)), koreksiKpi: true,
       judulItems: 'Kategori di dalamnya', kolom: 'Kategori', horiz: true,
       items: list.slice(0, 12).map(x => itemDari(x, x.kategori)),
       q: { xKategori: top }, kelompok: grupAuto(), judulRincian: 'Penjualan kategori lainnya' + (grupAuto() === 'tahun' ? ' per tahun' : ' per bulan') });
@@ -763,6 +778,9 @@
       const r = await api(Object.assign({ action: 'laporanDetail' }, params(), s.q || {}, { kelompok: s.kelompok || '' }));
       if (my !== idDetail || modalSpec !== s) return;
       if (r.error) { box.innerHTML = '<div class="notice">' + esc(r.error === 'action tidak dikenal' ? 'Backend belum punya action laporanDetail. Tambahkan fungsi laporanDetail_ ke Laporan.gs, baris doGet-nya, lalu deploy versi baru.' : r.error) + '</div>'; return; }
+      if (s.koreksiKpi && $('mKpi')) {
+        $('mKpi').innerHTML = kpiRingkas({ unit: r.totalUnit, transaksi: r.totalTransaksi, nilai: r.totalNilai });
+      }
       box.innerHTML = htmlRincian(r, s);
     } catch (e) {
       if (my === idDetail && modalSpec === s) box.innerHTML = '<div class="notice">Gagal memuat rincian. Coba lagi.</div>';
@@ -777,7 +795,7 @@
     $('mBody').innerHTML = `
       <h2 id="mTitle" class="mt">${esc(s.judul)}</h2>
       <p class="msub">${s.sub || ''}</p>
-      <div class="kpis mk">${s.kpi}</div>
+      <div class="kpis mk" id="mKpi">${s.kpi}</div>
       ${s.catatan ? `<div class="notice">${esc(s.catatan)}</div>` : ''}
       ${ada ? `<h3 class="mh">${esc(s.judulItems || '')}</h3><div class="cv" style="height:${tinggi}px"><canvas id="cModal"></canvas></div>` : ''}
       <div id="mRincian"></div>`;
@@ -795,17 +813,19 @@
     const items = s.horiz ? s.items.slice(0, 12) : s.items;
     const brand = cssv('--brand'), gr = cssv('--grid');
     Chart.defaults.font.family = "'Inter',sans-serif"; Chart.defaults.color = cssv('--text-2');
-    const fmtAx = v => METRIK === 'nilai' ? fmtRpPendek(v) : fmtN(v);
-    const nilaiTip = v => ' ' + (METRIK === 'nilai' ? fmtRp(v) : fmtN(v) + ' unit');
+    const pakaiNilai = !s.unitSaja && METRIK === 'nilai';
+    const nilaiDari = r => pakaiNilai ? r.nilai : r.unit;
+    const fmtVal = v => pakaiNilai ? fmtRpPendek(v) : fmtN(v);
+    const nilaiTip = v => ' ' + (pakaiNilai ? fmtRp(v) : fmtN(v) + ' unit');
     const h = !!s.horiz;
     const warna = r => { const w = r.c || brand; return (r.on === undefined || r.on) ? w : w + '55'; };
     modalChart = new Chart(c, { type: 'bar', plugins: [labelPlugin],
-      data: { labels: items.map(r => r.l), datasets: [{ label: METRIK === 'nilai' ? 'Nilai paket' : 'Unit', data: items.map(nilaiMetrik),
+      data: { labels: items.map(r => r.l), datasets: [{ label: pakaiNilai ? 'Nilai paket' : 'Unit', data: items.map(nilaiDari),
         backgroundColor: items.map(warna), borderRadius: 4, maxBarThickness: 60 }] },
       options: { responsive: true, maintainAspectRatio: false, animation: animOpt(anim), indexAxis: h ? 'y' : 'x',
-        plugins: { legend: { display: false }, valLabel: { on: true }, tooltip: { callbacks: { label: x => nilaiTip(h ? x.parsed.x : x.parsed.y) } } },
-        scales: h ? { x: { ticks: { callback: fmtAx }, grid: { color: gr }, beginAtZero: true, grace: '18%' }, y: { grid: { display: false } } }
-                  : { x: { grid: { display: false } }, y: { ticks: { callback: fmtAx }, grid: { color: gr }, beginAtZero: true, grace: '14%' } } } });
+        plugins: { legend: { display: false }, valLabel: { on: true, fmt: fmtVal }, tooltip: { callbacks: { label: x => nilaiTip(h ? x.parsed.x : x.parsed.y) } } },
+        scales: h ? { x: { ticks: { callback: fmtVal }, grid: { color: gr }, beginAtZero: true, grace: '18%' }, y: { grid: { display: false } } }
+                  : { x: { grid: { display: false } }, y: { ticks: { callback: fmtVal }, grid: { color: gr }, beginAtZero: true, grace: '14%' } } } });
   }
 
   function tutupDetail() {
@@ -1006,7 +1026,12 @@
   async function muatAnalisis() {
     const p = params(), k = JSON.stringify(p);
     if (!periodeValid(p)) { setStatus('Periode awal tidak boleh setelah periode akhir.', true); return; }
-    if (k === kunciAna && ANA) { setStatus(''); return; }
+    if (k === kunciAna && ANA) {
+      idAna++;                                   // batalkan request lain yang masih berjalan
+      $('hasilAna').classList.remove('busy');
+      $('btnXlsAna').disabled = $('btnPdfAna').disabled = !ANA.totP;
+      setStatus(''); return;
+    }
     const my = ++idAna; setStatus('Menghitung...');
     $('btnXlsAna').disabled = $('btnPdfAna').disabled = true;
     const box = $('hasilAna');
@@ -1030,26 +1055,35 @@
     }
   }
 
-  function klasifikasi(x) {
+    function klasifikasi(x) {
     const { R, P, mk, paketR, topShare, total } = x;
+    const f = Math.min(1, (x.bln || 12) / 12);
+    const amb = n => Math.max(2, Math.round(n * f));
+    const aBaru = amb(10), aNaik = amb(30), aInti = amb(50);
     const idx = P > 0 ? (R / P) / mk : Infinity; x.idx = idx;
-    if (P === 0 && R >= 10) return ['NAIK', 'Produk baru: mulai terjual di periode ini (' + fmtN(paketR) + ' paket)'];
+    if (P === 0 && R >= aBaru) {
+      if (topShare >= 0.5) return ['LONJAK', 'Produk baru, tetapi satu paket = ' + Math.round(topShare * 100) + '% dari ' + fmtN(R) + ' unit'];
+      return ['NAIK', 'Produk baru: mulai terjual di periode ini (' + fmtN(paketR) + ' paket)'];
+    }
     if (total < 30) return ['MINIM', 'Total penjualan sepanjang waktu hanya ' + fmtN(total) + ' unit'];
-    if (idx >= 1.5 && R >= 30) {
+    if (idx >= 1.5 && R >= aNaik) {
       if (topShare >= 0.5) return ['LONJAK', 'Satu paket = ' + Math.round(topShare * 100) + '% dari ' + fmtN(R) + ' unit'];
       return ['NAIK', 'Naik ' + (idx >= 10 ? '>10' : idx.toFixed(1).replace('.', ',')) + 'x lebih cepat dari pasar, ' + fmtN(paketR) + ' paket'];
     }
-    if (R < 10 || (idx < 0.3 && R < 30)) return ['DISC', 'Hanya ' + fmtN(R) + ' unit di periode ini (puncak ' + fmtN(x.peak) + ' unit per tahun)'];
-    if (idx >= 0.8) return R >= 50 ? ['INTI', 'Porsi terjaga (indeks ' + idx.toFixed(2).replace('.', ',') + '), ' + fmtN(R) + ' unit'] : ['KECIL', 'Volume kecil (' + fmtN(R) + ' unit), porsi terjaga'];
-    return ['TURUN', 'Turun ' + Math.round((1 - R / P) * 100) + '% (pasar ' + (mk < 1 ? 'turun ' + Math.round((1 - mk) * 100) : 'naik ' + Math.round((mk - 1) * 100)) + '%), indeks ' + idx.toFixed(2).replace('.', ',')];
+    if (R < aBaru || (idx < 0.3 && R < aNaik)) return ['DISC', 'Hanya ' + fmtN(R) + ' unit di periode ini (puncak ' + fmtN(x.peak) + ' unit per tahun)'];
+    if (idx >= 0.8) return R >= aInti ? ['INTI', 'Porsi terjaga (indeks ' + idx.toFixed(2).replace('.', ',') + '), ' + fmtN(R) + ' unit'] : ['KECIL', 'Volume kecil (' + fmtN(R) + ' unit), porsi terjaga'];
+    const pasar = mk < 1 ? 'turun ' + Math.round((1 - mk) * 100) : 'naik ' + Math.round((mk - 1) * 100);
+    const diri = R < P ? 'Turun ' + Math.round((1 - R / P) * 100) : 'Naik ' + Math.round((R / P - 1) * 100);
+    return ['TURUN', diri + '% (pasar ' + pasar + '%), indeks ' + idx.toFixed(2).replace('.', ',')];
   }
-
+  
   function hitungAnalisis(r) {
     const semuaTahun = [...new Set(r.produk.flatMap(x => Object.keys(x.tahun).map(Number)))].sort((a, b) => a - b);
     const tahunSpark = semuaTahun.slice(-7);
     const mk = r.totalPrev ? r.totalRec / r.totalPrev : 1;
+    const bln = panjangBulan(r.periode);
     const rows = r.produk.map(x => {
-      const o = { sku: x.sku, kategori: x.kategori, tahun: x.tahun, mk: mk, R: x.rec.unit, P: x.prev.unit, paketR: x.rec.paket,
+      const o = { sku: x.sku, kategori: x.kategori, tahun: x.tahun, mk: mk, bln: bln, R: x.rec.unit, P: x.prev.unit, paketR: x.rec.paket,
         total: Object.values(x.tahun).reduce((s, t) => s + t, 0), peak: Math.max(0, ...Object.values(x.tahun)),
         topShare: x.rec.unit ? x.rec.maks / x.rec.unit : 0 };
       const k = klasifikasi(o); o.kelas = k[0]; o.alasan = k[1];
@@ -1273,7 +1307,12 @@
   async function muatProduk() {
     const p = params(), k = JSON.stringify(p);
     if (!periodeValid(p)) { setStatus('Periode awal tidak boleh setelah periode akhir.', true); return; }
-    if (k === kunciPrd && PRD) { setStatus(''); return; }
+    if (k === kunciPrd && PRD) {
+      idPrd++;                                   // batalkan request lain yang masih berjalan
+      $('hasilPrd').classList.remove('busy');
+      $('btnXlsPrd').disabled = $('btnPdfPrd').disabled = !PRD.rows.length;
+      setStatus(''); return;
+    }
     const my = ++idPrd; setStatus('Menghitung...');
     $('btnXlsPrd').disabled = $('btnPdfPrd').disabled = true;
     const box = $('hasilPrd');
@@ -1301,14 +1340,15 @@
     }
   }
   window.muatProduk = muatProduk;
- 
-  function hitungPrd(r) {
+  
+   function hitungPrd(r) {
     const b = r.batas, ti = infoTier(b), adaBanding = r.totalPrev > 0;
     const mk = adaBanding ? r.totalRec / r.totalPrev : 1;
+    const bln = panjangBulan(r.periode);
     const semuaTahun = [...new Set(r.produk.flatMap(x => Object.keys(x.tahun).map(Number)))].sort((a, c) => a - c);
     const tahunSpark = semuaTahun.slice(-7);
     const rows = r.produk.map(x => {
-      const o = { sku: x.sku, kategori: x.kategori, jenis: x.jenis, tahun: x.tahun, mk: mk,
+      const o = { sku: x.sku, kategori: x.kategori, jenis: x.jenis, tahun: x.tahun, mk: mk, bln: bln,
         R: x.rec.unit, P: x.prev.unit, paketR: x.rec.paket, transaksi: x.rec.transaksi,
         instansi: x.rec.instansi, provinsi: x.rec.provinsi, bulanAktif: x.rec.bulanAktif,
         total: Object.values(x.tahun).reduce((s, t) => s + t, 0), peak: Math.max(0, ...Object.values(x.tahun)),
@@ -1427,7 +1467,7 @@
       kpiBox('Sebaran', fmtN(r.provinsi) + ' provinsi', fmtN(r.instansi) + ' instansi') +
       kpiBox('Aktif', r.bulanAktif ? fmtN(r.bulanAktif) + ' bulan' : '-', r.th1 ? 'Terjual ' + r.th1 + (r.th2 !== r.th1 ? ' - ' + r.th2 : '') : '');
     const sub = `<span class="tag ${ti.c}">${esc(ti.t)}</span> ` + (A.adaBanding && r.kelas ? `<span class="tag ${KELAS[r.kelas].c}">${esc(KELAS[r.kelas].t)}</span> ` : '') + esc(r.kategori + (r.jenis ? ' | ' + r.jenis : ''));
-    bukaDetail({ judul: r.sku, sub: sub, kpi: kpi,
+    bukaDetail({ judul: r.sku, sub: sub, kpi: kpi, unitSaja: true,
       judulItems: 'Unit per tahun (batang pekat = tahun dalam periode terpilih)', kolom: 'Tahun', horiz: false,
       items: items.length > 1 ? items : [],
       q: { dSku: r.sku }, kelompok: grupAuto(), judulRincian: 'Penjualan ' + r.sku + (grupAuto() === 'tahun' ? ' per tahun' : ' per bulan') });
@@ -1531,15 +1571,6 @@
   #matAks th.hl,#matAks td.hl{background:var(--brand-soft);}
   .mut2{color:var(--text-3);font-size:11px;display:block;}
 </style>
-
-<style>
-  #viewAks{animation:fade var(--dur) ease both;}
-  .tabs{max-width:100%;overflow-x:auto;}
-  .tabs button{white-space:nowrap;}
-  #tabelAks tr[data-aks]:hover td{background:var(--brand-soft);}
-  #matAks th.hl,#matAks td.hl{background:var(--brand-soft);}
-  .mut2{color:var(--text-3);font-size:11px;display:block;}
-</style>
  
 <script>
 /* ===================== TAB AKSESORI ===================== */
@@ -1577,7 +1608,12 @@
   async function muatAksesori() {
     const p = params(), k = JSON.stringify(p);
     if (!periodeValid(p)) { setStatus('Periode awal tidak boleh setelah periode akhir.', true); return; }
-    if (k === kunciAks && AKS) { setStatus(''); return; }
+    if (k === kunciAks && AKS) {
+      idAks++;                                   // batalkan request lain yang masih berjalan
+      $('hasilAks').classList.remove('busy');
+      $('btnXlsAks').disabled = $('btnPdfAks').disabled = !AKS.aks.length;
+      setStatus(''); return;
+    }
     const my = ++idAks; setStatus('Menghitung...');
     $('btnXlsAks').disabled = $('btnPdfAks').disabled = true;
     const box = $('hasilAks');
@@ -1672,7 +1708,7 @@
     const A = AKS; if (!A) return '';
     const bernama = a => (a.grup || []).some(g => g.nama);
     const daftar = aksPilih ? A.aks.filter(a => a.nama === aksPilih) : A.aks.filter(bernama);
-    if (!daftar.length) return '<div class="empty" style="padding:30px 0;">Belum ada kelompok. Jalankan menu "14. Siapkan Sheet Master_Aksesori" (sekaligus menyiapkan Grup_Aksesori), isi kolom GRUP di sheet Grup_Aksesori, lalu muat ulang halaman ini.</div>';
+    if (!daftar.length) return '<div class="empty" style="padding:30px 0;">Belum ada kelompok. Jalankan menu "B3. Segarkan Kelompok Aksesori", isi kolom GRUP di sheet Grup_Aksesori, lalu muat ulang halaman ini.</div>';
     return daftar.map(a => {
       const gs = a.grup || [], kosong = gs.filter(g => !g.nama).reduce((s, g) => s + g.unit, 0);
       return `<h3 class="mh">${esc(a.nama)} <span class="mut" style="display:inline;">${gs.filter(g => g.nama).length} kelompok${kosong ? ', ' + fmtN(kosong) + ' unit belum dikelompokkan' : ''}</span></h3>` + tabelGrup(a);
