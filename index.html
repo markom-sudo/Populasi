@@ -159,10 +159,27 @@
   @media (prefers-reduced-motion:reduce){
     #topLoader::before,select.loading,.sk,#viewTableWrap.fade-in,#viewSummary.fade-in,#btnDownload.busy::after{animation-duration:.01ms !important;animation-iteration-count:1 !important;}
   }
+
+    input[type=password]{width:100%;height:44px;font-size:14px;font-family:inherit;color:var(--text);border:1px solid var(--border);border-radius:9px;padding:0 12px;background:var(--card);appearance:none;-webkit-appearance:none;}
+  #login{position:fixed;inset:0;background:var(--bg);display:none;align-items:center;justify-content:center;z-index:60;padding:20px;}
+  #login.on{display:flex;}
+  #login form{width:100%;max-width:340px;}
+  #loginBtn{width:100%;height:46px;margin-top:12px;font-size:14px;font-weight:600;font-family:inherit;background:var(--brand);color:var(--brand-fg);border:none;border-radius:999px;cursor:pointer;}
+  #loginErr{margin-top:10px;font-size:13px;color:#c0392b;min-height:18px;}
+  
 </style>
 </head>
 <body>
 <div id="topLoader"></div>
+  <div id="login">
+  <form id="loginForm">
+    <h1>Populasi Data Penjualan</h1>
+    <p class="sub">Masukkan kode akses internal.</p>
+    <input type="password" id="loginKey" placeholder="Kode akses" autocomplete="current-password">
+    <button id="loginBtn" type="submit">Masuk</button>
+    <div id="loginErr"></div>
+  </form>
+</div>
 <div class="container">
   <h1>Populasi Data Penjualan</h1>
   <p class="sub">Pilih produk, rentang tahun, dan wilayah, lalu download atau lihat langsung hasilnya.</p>
@@ -248,6 +265,39 @@
 
   function setStatus(msg) { statusEl.textContent = msg; }
 
+    /* ---------------- Kode akses ---------------- */
+  const getKey = () => { try { return sessionStorage.getItem('lap_key') || ''; } catch (e) { return ''; } };
+  const setKey = k => { try { sessionStorage.setItem('lap_key', k); } catch (e) {} };
+  const salahAkses = e => !!e && e.message === 'unauthorized';
+
+  function tampilLogin(pesan) {
+    $('login').classList.add('on');
+    $('loginErr').textContent = pesan || '';
+    $('loginKey').focus();
+  }
+
+  // semua permintaan ke server lewat sini: kode akses ikut terkirim otomatis
+  function apiGet(qs) {
+    return fetch(WEBAPP_URL + '?' + qs + '&key=' + encodeURIComponent(getKey()))
+      .then(r => r.json())
+      .then(j => {
+        if (j && j.error === 'unauthorized') {
+          tampilLogin(getKey() ? 'Kode akses salah.' : '');
+          throw new Error('unauthorized');
+        }
+        return j;
+      });
+  }
+
+  $('loginForm').addEventListener('submit', e => {
+    e.preventDefault();
+    setKey($('loginKey').value.trim());
+    $('login').classList.remove('on');
+    $('loginKey').value = '';
+    setStatus('');
+    muatProduk();
+  });
+  
   // amankan teks sebelum dimasukkan ke innerHTML
   function esc(v) {
     return String(v == null ? '' : v).replace(/[&<>"]/g, function (c) {
@@ -323,8 +373,7 @@
   function muatProduk() {
     beginLoad();
     setSelLoading(true, selProduk);
-    fetch(WEBAPP_URL + '?action=listProduk')
-      .then(r => r.json())
+    apiGet('action=listProduk')
       .then(list => {
         setSelLoading(false, selProduk);
         if (!Array.isArray(list) || !list.length) {
@@ -337,9 +386,9 @@
         }
         notifyReady();
       })
-      .catch(() => {
+      .catch(e => {
         setSelLoading(false, selProduk);
-        setStatus('Gagal memuat daftar produk. Cek URL Web App.');
+        if (!salahAkses(e)) setStatus('Gagal memuat daftar produk. Cek URL Web App.');
         notifyReady();
       })
       .finally(endLoad);
@@ -357,8 +406,7 @@
     setSelLoading(true, selTahunAwal, selTahunAkhir, selWilayah, selProvinsi);
     if (activeTab === 'lihat') showViewSkeleton(sku === 'SEMUA');
     beginLoad();
-    fetch(WEBAPP_URL + '?action=listTahun&sku=' + encodeURIComponent(sku))
-      .then(r => r.json())
+    apiGet('action=listTahun&sku=' + encodeURIComponent(sku))
       .then(list => {
         if (myId !== tahunReqId) return;       // produk sudah diganti lagi -> abaikan
         setSelLoading(false, selTahunAwal, selTahunAkhir);
@@ -379,11 +427,12 @@
         btnDownload.disabled = false;
         muatWilayah();
       })
-      .catch(() => {
+      .catch(e => {
         if (myId !== tahunReqId) return;
         setSelLoading(false, selTahunAwal, selTahunAkhir, selWilayah, selProvinsi);
         selTahunAwal.innerHTML = '<option>Gagal memuat</option>';
         selTahunAkhir.innerHTML = '<option>Gagal memuat</option>';
+        if (salahAkses(e)) return;             // kotak login sudah tampil; data dimuat ulang setelah login
         setStatus('Gagal memuat daftar tahun.');
         if (activeTab === 'lihat') clearView('Gagal memuat data. Coba lagi.');
       })
@@ -401,10 +450,9 @@
     setSelLoading(true, selWilayah, selProvinsi);
     if (activeTab === 'lihat') showViewSkeleton(sku === 'SEMUA');
     beginLoad();
-    fetch(WEBAPP_URL + '?action=listWilayah&sku=' + encodeURIComponent(sku) +
-          '&tahunAwal=' + encodeURIComponent(selTahunAwal.value) +
-          '&tahunAkhir=' + encodeURIComponent(selTahunAkhir.value))
-      .then(r => r.json())
+    apiGet('action=listWilayah&sku=' + encodeURIComponent(sku) +
+           '&tahunAwal=' + encodeURIComponent(selTahunAwal.value) +
+           '&tahunAkhir=' + encodeURIComponent(selTahunAkhir.value))
       .then(list => {
         if (myId !== wilReqId) return;
         list = Array.isArray(list) ? list : [];
@@ -415,14 +463,15 @@
         setSelLoading(false, selWilayah);
         muatProvinsi();
       })
-      .catch(() => {
+      .catch(e => {
         if (myId !== wilReqId) return;
         setSelLoading(false, selWilayah, selProvinsi);
         selWilayah.disabled = true;
-        onSelectionChanged();
+        if (!salahAkses(e)) onSelectionChanged();
       })
       .finally(endLoad);
   }
+
 
   // Provinsi di dalam wilayah terpilih (aktif hanya kalau wilayah bukan "Semua")
   function muatProvinsi() {
@@ -437,9 +486,8 @@
     selProvinsi.disabled = true;
     setSelLoading(true, selProvinsi);
     beginLoad();
-    fetch(WEBAPP_URL + '?action=listProvinsi&sku=' + encodeURIComponent(selProduk.value) +
-          '&wilayah=' + encodeURIComponent(selWilayah.value))
-      .then(r => r.json())
+    apiGet('action=listProvinsi&sku=' + encodeURIComponent(selProduk.value) +
+           '&wilayah=' + encodeURIComponent(selWilayah.value))
       .then(list => {
         if (myId !== provReqId) return;
         selProvinsi.innerHTML = reset + (Array.isArray(list) ? list : []).map(p => `<option value="${esc(p)}">${esc(p)}</option>`).join('');
@@ -447,10 +495,10 @@
         setSelLoading(false, selProvinsi);
         onSelectionChanged();
       })
-      .catch(() => {
+      .catch(e => {
         if (myId !== provReqId) return;
         setSelLoading(false, selProvinsi);
-        onSelectionChanged();
+        if (!salahAkses(e)) onSelectionChanged();
       })
       .finally(endLoad);
   }
@@ -493,10 +541,9 @@
     showViewSkeleton(selProduk.value === 'SEMUA');
     beginLoad();
 
-    fetch(WEBAPP_URL + '?action=viewData&sku=' + encodeURIComponent(selProduk.value) +
-          '&tahunAwal=' + encodeURIComponent(tahunAwal) +
-          '&tahunAkhir=' + encodeURIComponent(tahunAkhir) + filterQS())
-      .then(r => r.json())
+    apiGet('action=viewData&sku=' + encodeURIComponent(selProduk.value) +
+           '&tahunAwal=' + encodeURIComponent(tahunAwal) +
+           '&tahunAkhir=' + encodeURIComponent(tahunAkhir) + filterQS())
       .then(res => {
         if (myId !== viewReqId) return; // abaikan response lama
 
@@ -512,12 +559,45 @@
         renderSummary(true);
         renderViewTable(filterRows(viewRowsCache, viewSearch.value), true);
       })
-      .catch(() => {
+      .catch(e => {
         if (myId !== viewReqId) return;
+        if (salahAkses(e)) return;             // kotak login sudah tampil
         clearView('Gagal memuat ringkasan. Coba lagi.');
       })
       .finally(endLoad);
   }
+
+  btnDownload.addEventListener('click', () => {
+    if (PRESENTASI) return;   // data harga ikut ter-export, jadi diblokir saat presentasi
+    const tahunAwal = selTahunAwal.value, tahunAkhir = selTahunAkhir.value;
+    if (parseInt(tahunAwal, 10) > parseInt(tahunAkhir, 10)) {
+      setStatus('Tahun awal tidak boleh lebih besar dari tahun akhir.');
+      return;
+    }
+    btnDownload.disabled = true;
+    btnDownload.classList.add('busy');
+    setStatus('Menyiapkan file, mohon tunggu...');
+    beginLoad();
+    apiGet('action=export&sku=' + encodeURIComponent(selProduk.value) +
+           '&tahunAwal=' + encodeURIComponent(tahunAwal) +
+           '&tahunAkhir=' + encodeURIComponent(tahunAkhir) + filterQS())
+      .then(res => {
+        if (res.error) { setStatus(res.error); return; }
+        const link = document.createElement('a');
+        link.href = 'data:application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;base64,' + res.base64;
+        link.download = res.filename;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        setStatus('File terunduh: ' + res.filename);
+      })
+      .catch(e => { setStatus(salahAkses(e) ? '' : 'Gagal export. Coba lagi.'); })
+      .finally(() => {
+        btnDownload.disabled = false;
+        btnDownload.classList.remove('busy');
+        endLoad();
+      });
+  });
 
   function renderSummary(animate) {
     const res = lastRes;
