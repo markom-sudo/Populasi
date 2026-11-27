@@ -235,6 +235,7 @@
       <div class="fld"><label for="selProduk">Produk (SKU)</label><select id="selProduk"><option value="">Semua produk</option></select></div>
       <div class="fld"><label for="selWilayah">Wilayah</label><select id="selWilayah"><option value="">Semua wilayah</option></select></div>
       <div class="fld"><label for="selProvinsi">Provinsi</label><select id="selProvinsi" disabled><option value="">Semua provinsi</option></select></div>
+      <div class="fld"><label for="selKanal">Kanal penjualan</label><select id="selKanal"><option value="">Semua kanal</option><option value="EKAT">E-Katalog</option><option value="OFFLINE">Offline (non e-katalog)</option></select></div>
       <div class="fld"><button class="btn ghost" id="btnReset" type="button" style="width:100%;">Reset filter</button></div>
     </div>
     <div class="now"><div id="ringkasFilter"></div><div id="status"></div></div>
@@ -326,11 +327,12 @@
   const periodeDipilih = () => labelPeriode(+$('bulanAwal').value, $('tahunAwal').value, +$('bulanAkhir').value, $('tahunAkhir').value);
   const filterLabel = () => {
     const f = [];
+    if ($('selKanal').value) f.push('Kanal: ' + ($('selKanal').value === 'EKAT' ? 'E-Katalog' : 'Offline'));
     if ($('selKategori').value) f.push('Kategori: ' + $('selKategori').value);
     if ($('selProduk').value) f.push('Produk: ' + $('selProduk').value);
     if ($('selWilayah').value) f.push('Wilayah: ' + $('selWilayah').value);
     if ($('selProvinsi').value) f.push('Provinsi: ' + $('selProvinsi').value);
-    return f.length ? f.join(', ') : 'Semua kategori dan wilayah';
+    return f.length ? f.join(', ') : 'Semua kategori, wilayah, dan kanal';
   };
   function updateRingkas() { $('ringkasFilter').innerHTML = '<b>' + esc(periodeDipilih()) + '</b> <span>| ' + esc(filterLabel()) + '</span>'; }
 
@@ -338,7 +340,7 @@
     tahunAwal: $('tahunAwal').value, bulanAwal: $('bulanAwal').value,
     tahunAkhir: $('tahunAkhir').value, bulanAkhir: $('bulanAkhir').value,
     kategori: $('selKategori').value, wilayah: $('selWilayah').value, provinsi: $('selProvinsi').value,
-    sku: $('selProduk').value
+    sku: $('selProduk').value, kanal: $('selKanal').value
   });
   const periodeValid = p => +p.tahunAwal * 12 + +p.bulanAwal <= +p.tahunAkhir * 12 + +p.bulanAkhir;
   
@@ -398,6 +400,7 @@
   $('selKategori').addEventListener('change', () => { isiProduk($('selProduk').value); updateRingkas(); jadwal(); });
   $('selProduk').addEventListener('change', () => { updateRingkas(); jadwal(); });
   $('selProvinsi').addEventListener('change', () => { updateRingkas(); jadwal(); });
+  $('selKanal').addEventListener('change', () => { updateRingkas(); jadwal(); });
   $('selWilayah').addEventListener('change', () => {
     const w = $('selWilayah').value, sp = $('selProvinsi');
     if (!w) { opts(sp, [['', 'Semua provinsi']], ''); sp.disabled = true; }
@@ -405,7 +408,7 @@
     updateRingkas(); jadwal();
   });
   $('btnReset').addEventListener('click', () => {
-    $('selKategori').value = ''; isiProduk(); $('selWilayah').value = '';
+    $('selKategori').value = ''; isiProduk(); $('selWilayah').value = ''; $('selKanal').value = '';
     opts($('selProvinsi'), [['', 'Semua provinsi']], ''); $('selProvinsi').disabled = true;
     setPeriode(1, ACUAN(), 12, ACUAN());
   });
