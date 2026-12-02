@@ -681,39 +681,7 @@
 
   viewSearch.addEventListener('input', () => renderViewTable(filterRows(viewRowsCache, viewSearch.value)));
 
-  /* ---------------- Pane "Download" ---------------- */
-  btnDownload.addEventListener('click', () => {
-    if (PRESENTASI) return;   // data harga ikut ter-export, jadi diblokir saat presentasi
-    const tahunAwal = selTahunAwal.value, tahunAkhir = selTahunAkhir.value;
-    if (parseInt(tahunAwal, 10) > parseInt(tahunAkhir, 10)) {
-      setStatus('Tahun awal tidak boleh lebih besar dari tahun akhir.');
-      return;
-    }
-    btnDownload.disabled = true;
-    btnDownload.classList.add('busy');
-    setStatus('Menyiapkan file, mohon tunggu...');
-    beginLoad();
-    fetch(WEBAPP_URL + '?action=export&sku=' + encodeURIComponent(selProduk.value) +
-          '&tahunAwal=' + encodeURIComponent(tahunAwal) +
-          '&tahunAkhir=' + encodeURIComponent(tahunAkhir) + filterQS())
-      .then(r => r.json())
-      .then(res => {
-        if (res.error) { setStatus(res.error); return; }
-        const link = document.createElement('a');
-        link.href = 'data:application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;base64,' + res.base64;
-        link.download = res.filename;
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-        setStatus('File terunduh: ' + res.filename);
-      })
-      .catch(() => { setStatus('Gagal export. Coba lagi.'); })
-      .finally(() => {
-        btnDownload.disabled = false;
-        btnDownload.classList.remove('busy');
-        endLoad();
-      });
-  });
+  
 
   /* ---------------- Mode PC: hasil selalu tampil ---------------- */
   const PC_MQ = window.matchMedia('(min-width:900px)');
